@@ -1,7 +1,27 @@
+from datetime import timedelta
+
 from django.db.models import Count
 from django.utils import timezone
 
 from .models import BorrowRecord, License
+
+EXPIRY_WINDOWS = [
+    ("30", timedelta(days=30)),
+    ("60", timedelta(days=60)),
+    ("90", timedelta(days=90)),
+]
+
+
+def _expiry_window_counts(today):
+    counts = {}
+    prev_upper = timedelta(days=0)
+    for key, upper in EXPIRY_WINDOWS:
+        counts[f"expiring_{key}d"] = License.objects.filter(
+            expiry_date__gt=today + prev_upper,
+            expiry_date__lte=today + upper,
+        ).count()
+        prev_upper = upper
+    return counts
 
 
 def refresh_license_status(license_obj):
@@ -33,11 +53,14 @@ def dashboard_stats():
     status_counts = dict(License.objects.values_list("status").annotate(total=Count("id")))
     type_counts = dict(License.objects.values_list("license_type").annotate(total=Count("id")))
 
+    window_counts = _expiry_window_counts(today)
+
     return {
         "total_licenses": License.objects.count(),
         "active_licenses": status_counts.get(License.Status.ACTIVE, 0),
         "expiring_licenses": status_counts.get(License.Status.EXPIRING, 0),
         "expired_licenses": status_counts.get(License.Status.EXPIRED, 0),
+        **window_counts,
         "borrowed_records": BorrowRecord.objects.filter(status=BorrowRecord.Status.BORROWED).count(),
         "overdue_returns": BorrowRecord.objects.filter(status=BorrowRecord.Status.OVERDUE).count(),
         "by_type": type_counts,

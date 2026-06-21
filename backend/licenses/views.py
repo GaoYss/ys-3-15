@@ -7,6 +7,12 @@ from .models import BorrowRecord, License
 from .serializers import BorrowRecordSerializer, LicenseSerializer
 from .services import dashboard_stats, refresh_borrow_status, refresh_license_status
 
+EXPIRY_WINDOW_RANGES = {
+    "30": (0, 30),
+    "60": (31, 60),
+    "90": (61, 90),
+}
+
 
 class LicenseViewSet(viewsets.ModelViewSet):
     serializer_class = LicenseSerializer
@@ -16,6 +22,7 @@ class LicenseViewSet(viewsets.ModelViewSet):
         search = self.request.query_params.get("search")
         status = self.request.query_params.get("status")
         license_type = self.request.query_params.get("type")
+        expiry_window = self.request.query_params.get("expiry_window")
 
         if search:
             queryset = queryset.filter(
@@ -28,6 +35,16 @@ class LicenseViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(status=status)
         if license_type:
             queryset = queryset.filter(license_type=license_type)
+        if expiry_window and expiry_window in EXPIRY_WINDOW_RANGES:
+            from django.utils import timezone
+            from datetime import timedelta
+
+            today = timezone.localdate()
+            lower, upper = EXPIRY_WINDOW_RANGES[expiry_window]
+            queryset = queryset.filter(
+                expiry_date__gt=today + timedelta(days=lower - 1),
+                expiry_date__lte=today + timedelta(days=upper),
+            )
         return queryset
 
     def perform_create(self, serializer):
